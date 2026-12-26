@@ -8,13 +8,13 @@ from django.http import JsonResponse
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from . import agents, integrations, tasks
 from .models import Activity, Contact, EmailDraft, KnowledgeChunk, KnowledgeDocument, Lead, Ticket, WorkflowRun
 from .serializers import (ActivitySerializer, ContactSerializer, DocumentSerializer, DraftSerializer,
-    InquirySerializer, LeadSerializer, TicketSerializer, WorkflowSerializer)
+    InquirySerializer, LeadSerializer, TicketSerializer, WorkflowSerializer,RegistrationSerializer)
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +51,31 @@ class OwnedViewSet(viewsets.ModelViewSet):
 
 class AITrottle(ScopedRateThrottle):
     scope = 'ai'
+
+
+class UserViewSet(viewsets.ModelViewSet):
+
+    def get_permissions(self):
+        if self.action == 'create':
+            return [AllowAny()]
+
+        return [IsAuthenticated()]
+
+
+    def create(self,request):
+        logger.info("User registration requested")
+
+        serializer = RegistrationSerializer(data=request.data)
+
+        if serializer.is_valid(raise_exception=True):
+            user = serializer.save()
+
+            return Response({
+                "message": "User created successfully",
+                "username": user.username
+            }, status=201)
+
+        return Response(serializer.errors, status=400)
 
 
 class ContactViewSet(OwnedViewSet):
