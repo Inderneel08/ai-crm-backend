@@ -12,9 +12,10 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from . import agents, integrations, tasks
-from .models import Activity, Contact, EmailDraft, KnowledgeChunk, KnowledgeDocument, Lead, Ticket, WorkflowRun
+from .models import Activity, Contact, EmailDraft, KnowledgeChunk, KnowledgeDocument, Lead, Ticket, UserProfile, WorkflowRun
 from .serializers import (ActivitySerializer, ContactSerializer, DocumentSerializer, DraftSerializer,
-    InquirySerializer, LeadSerializer, TicketSerializer, WorkflowSerializer,RegistrationSerializer)
+    InquirySerializer, LeadSerializer, TicketSerializer, WorkflowSerializer, RegistrationSerializer,
+    UserProfileCreateSerializer, UserProfileSerializer)
 
 logger = logging.getLogger(__name__)
 
@@ -67,15 +68,50 @@ class UserViewSet(viewsets.ModelViewSet):
 
         serializer = RegistrationSerializer(data=request.data)
 
-        if serializer.is_valid(raise_exception=True):
+        serializer.is_valid(raise_exception=True)
+
+        try:
             user = serializer.save()
+        except RuntimeError as e:
+            logger.exception("Registration failed")
+            return Response(
+                {"detail": "User creation failed."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
-            return Response({
-                "message": "User created successfully",
-                "username": user.username
-            }, status=201)
+        return Response({
+            "message": "User created successfully",
+            "username": user.username
+        }, status=201)
 
-        return Response(serializer.errors, status=400)
+    def create_profile(self, request):
+        if UserProfile.objects.filter(user=request.user).exists():
+            return Response({'detail': 'User profile already exists.'}, status=status.HTTP_409_CONFLICT)
+
+        serializer = UserProfileCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                profile = serializer.save(user=request.user)
+        except IntegrityError:
+            if UserProfile.objects.filter(user=request.user).exists():
+                return Response({'detail': 'User profile already exists.'}, status=status.HTTP_409_CONFLICT)
+            raise
+        return Response(UserProfileSerializer(profile).data, status=status.HTTP_201_CREATED)
+
+    def profile(self, request):
+        try:
+            profile = UserProfile.objects.get(user=request.user)
+        except UserProfile.DoesNotExist:
+            return Response({'detail': 'User profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if request.method == 'PATCH':
+            serializer = UserProfileSerializer(profile, data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+        else:
+            serializer = UserProfileSerializer(profile)
+        return Response(serializer.data)
 
 
 class ContactViewSet(OwnedViewSet):

@@ -12,6 +12,9 @@ router.register('drafts', views.DraftViewSet, basename='draft')
 router.register('activities', views.ActivityViewSet, basename='activity')
 router.register('knowledge', views.DocumentViewSet, basename='knowledge')
 urlpatterns = [
+    path('profile/', views.UserViewSet.as_view({
+        'get': 'profile', 'patch': 'profile', 'post': 'create_profile',
+    }), name='user-profile'),
     path('inquiries/', views.inquiry, name='inquiry'),
     path('reports/analytics/', views.report, name='analytics'),
     path('', include(router.urls)),

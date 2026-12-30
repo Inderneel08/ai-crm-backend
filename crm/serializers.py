@@ -1,8 +1,9 @@
 from rest_framework import serializers
-from .models import Activity, Contact, EmailDraft, KnowledgeDocument, Lead, Ticket, WorkflowRun
+from .models import Activity, Contact, EmailDraft, KnowledgeDocument, Lead, Ticket, UserProfile, WorkflowRun
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.utils.timezone import now
 
 User = get_user_model()
@@ -51,8 +52,9 @@ class RegistrationSerializer(serializers.ModelSerializer):
 
         return value
 
+    @transaction.atomic
     def create(self, validated_data):
-        return User.objects.create_user(
+        user = User.objects.create_user(
             username=validated_data['username'],
             email=validated_data['email'],
             password=validated_data['password'],
@@ -63,8 +65,39 @@ class RegistrationSerializer(serializers.ModelSerializer):
             is_active=True,
             date_joined=now(),
         )
+
+        return user
     
 
+class UserProfileCreateSerializer(serializers.ModelSerializer):
+
+    company = serializers.CharField(max_length=200)
+    job_title = serializers.CharField(max_length=150)
+    phone = serializers.CharField(max_length=30)
+
+    class Meta:
+        model = UserProfile
+        fields = ['company', 'job_title', 'phone']
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source='user.username', read_only=True)
+    email = serializers.EmailField(source='user.email', read_only=True)
+    first_name = serializers.CharField(source='user.first_name', max_length=150, required=False, allow_blank=True)
+    last_name = serializers.CharField(source='user.last_name', max_length=150, required=False, allow_blank=True)
+
+    class Meta:
+        model = UserProfile
+        fields = ['username', 'email', 'first_name', 'last_name', 'company', 'job_title', 'phone']
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        user_data = validated_data.pop('user', {})
+        if user_data:
+            for field, value in user_data.items():
+                setattr(instance.user, field, value)
+            instance.user.save(update_fields=list(user_data))
+        return super().update(instance, validated_data)
 
 
 class OwnedSerializer(serializers.ModelSerializer):
