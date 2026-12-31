@@ -62,6 +62,24 @@ For Gmail SMTP, set EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend, E
 
 ## Verification and deployment
 
+### Render development demo
+
+For a low-traffic demo, use a Render Free Python web service and a Neon Free PostgreSQL database with pgvector. Render's free web service sleeps when idle. A dedicated Celery worker and Jenkins are not included in this setup. Keep Jenkins local and use synchronous tasks for the demo.
+
+Create a Neon project, then create a Render web service from this repository on the **Free** compute plan. Use these commands in the Render service settings:
+
+| Setting | Value |
+| --- | --- |
+| Build command | `pip install -r requirements.txt` |
+| Start command | `python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 2` |
+| Health check path | `/health/` |
+
+Set `DATABASE_URL` to the Neon PostgreSQL connection string, `AI_MODE` to `demo`, and `CELERY_TASK_ALWAYS_EAGER` to `true` in the service environment. The initial migration enables pgvector. Use the project's production deployment settings before making the service public. The local defaults are intended for development.
+
+Render Free and Neon Free have usage limits. Check the selected plans before deploying. The demo uses the console email backend and does not send external email.
+
+### Local verification
+
     .\.venv\Scripts\python.exe manage.py test
     .\.venv\Scripts\python.exe manage.py check
 
