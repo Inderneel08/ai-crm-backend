@@ -1,8 +1,57 @@
+import uuid
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import override_settings
-from rest_framework.test import APITransactionTestCase
-from .models import Activity, Contact, EmailDraft, KnowledgeChunk, Lead, WorkflowRun
+from rest_framework.test import APITestCase, APITransactionTestCase
+from .models import Activity, Contact, EmailDraft, KnowledgeChunk, Lead, UserProfile, WorkflowRun
+
+
+class UserProfileTests(APITestCase):
+    def test_registration_leaves_profile_for_creation(self):
+        response = self.client.post('/api/createUsers/', {
+            'username': 'newuser', 'email': 'newuser@example.com',
+            'password': 'Example-Password-729!', 'first_name': 'New', 'last_name': 'User',
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertFalse(UserProfile.objects.filter(user__username='newuser').exists())
+
+    def test_create_profile(self):
+        user = get_user_model().objects.create_user(username='alice', first_name='Alice')
+        self.client.force_authenticate(user)
+        response = self.client.post('/api/profile/', {
+            'company': 'Acme', 'job_title': 'Manager', 'phone': '+1234567890',
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertIsInstance(user.profile.pk, uuid.UUID)
+        self.assertEqual(response.data['first_name'], 'Alice')
+        self.assertEqual(user.profile.company, 'Acme')
+        self.assertEqual(self.client.post('/api/profile/', {}, format='json').status_code, 409)
+
+    def test_view_and_update_profile(self):
+        user = get_user_model().objects.create_user(username='alice', first_name='Alice')
+        UserProfile.objects.create(user=user)
+        self.client.force_authenticate(user)
+        response = self.client.get('/api/profile/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['first_name'], 'Alice')
+        self.assertEqual(response.data['company'], '')
+
+        response = self.client.patch('/api/profile/', {
+            'first_name': 'Alicia', 'company': 'Acme', 'job_title': 'Manager', 'phone': '+1234567890',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        user.refresh_from_db()
+        self.assertEqual(user.first_name, 'Alicia')
+        self.assertEqual(user.profile.company, 'Acme')
+        self.assertEqual(user.profile.job_title, 'Manager')
+        self.assertEqual(user.profile.phone, '+1234567890')
+
+    def test_missing_profile_is_not_created(self):
+        user = get_user_model().objects.create_user(username='existing')
+        self.client.force_authenticate(user)
+        response = self.client.get('/api/profile/')
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(UserProfile.objects.filter(user=user).exists())
 
 
 @override_settings(AI_MODE='demo', CELERY_TASK_ALWAYS_EAGER=True,
